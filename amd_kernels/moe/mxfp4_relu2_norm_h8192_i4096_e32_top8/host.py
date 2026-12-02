@@ -206,7 +206,7 @@ def _inputs(mode, n, x, x_scales, w, topk_weights, topk_ids, norm_scale, eps, **
     xn = torch.zeros((n, H), dtype=x.dtype, device=dev)
     sn = None if x_scales is None else torch.zeros((n, H // 32), dtype=x_scales.dtype, device=dev)
     return (xn, sn, w, torch.ones((n, TOPK), device=dev), torch.zeros((n, TOPK), dtype=torch.int32, device=dev),
-            norm_scale, eps), kwargs
+            norm_scale, eps), {k: v for k, v in kwargs.items() if k != "out"}  # ``out`` holds the caller's row count
 
 
 mxfp4_experts = entry("moe/mxfp4_relu2_norm_h8192_i4096_e32_top8", mode=_mode, sizes=lambda mode: WARM_UP_TOKENS,
