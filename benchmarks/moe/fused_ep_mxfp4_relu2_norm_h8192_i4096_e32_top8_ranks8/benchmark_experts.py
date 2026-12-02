@@ -127,6 +127,8 @@ def main():
     parser.add_argument("--imb-tokens", default="192,384")
     parser.add_argument("--mxfp8", action="store_true", help="MXFP8 rows instead of bf16")
     parser.add_argument("--hint", type=float, default=0, help="rows_hint = hint x the rank's token count")
+    parser.add_argument("--hint-from", choices=("own", "mean", "max"), default="own",
+                        help="the token count --hint scales: the rank's, or the mean / max over the ranks")
     parser.add_argument("--baseline", action="store_true", help="the staged all-gather / reduce-scatter path")
     parser.add_argument("--out", default="")
     args = parser.parse_args()
@@ -157,8 +159,12 @@ def main():
     scenarios = [(str(t), [t] * world) for t in map(int, args.tokens.split(",")) if t]
     for t in [int(v) for v in args.imb_tokens.split(",") if v]:
         for kind in [k for k in args.imb.split(",") if k]:
-            counts = [t] + [max(1, t // 8)] * (world - 1) if kind == "onehot" else [
-                max(1, t * (r + 1) // world) for r in range(world)]
+            if kind == "onehot":
+                counts = [t] + [max(1, t // 8)] * (world - 1)
+            elif kind == "solo":  # one rank's prefill chunk, the others idle (DP serving)
+                counts = [t] + [0] * (world - 1)
+            else:
+                counts = [max(1, t * (r + 1) // world) for r in range(world)]
             scenarios.append((f"imb_{kind}_{t}", counts))
     results = []
     for label, counts in scenarios:
@@ -166,7 +172,8 @@ def main():
         graphs = {}
         for route in routes:
             xs, ws, ids = make_inputs(counts[rank], route, rank, world, dev, args.ninputs, 5000)
-            hint = int(args.hint * counts[rank]) or None
+            base = {"own": counts[rank], "mean": -(-sum(counts) // world), "max": max(counts)}[args.hint_from]
+            hint = int(args.hint * base) or None
             if args.baseline:
 
                 def call(i, xs=xs, ws=ws, ids=ids):
