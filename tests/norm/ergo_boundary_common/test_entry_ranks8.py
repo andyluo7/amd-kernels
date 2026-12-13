@@ -47,22 +47,54 @@ def body(rank, errors):
 
     parts, shared, residual, pw, bc, rc, nw, ss = make(200, 3, dev, world)
     a = (parts[rank], residual, pw, bc, rc, nw, EPS)
+    a_ok = (parts[rank][:36], residual[:36], pw, bc, rc, nw, EPS)
+    if host._mode(comm, *a_ok, shared[rank][:36], ss) != (world, True):
+        errors.append(f"rank {rank}: _mode missing world: {host._mode(comm, *a_ok, shared[rank][:36], ss)!r}")
     reasons = {
         "stock faster": N.allreduce_residual_norm_blocker(comm, *a, shared[rank], ss),
         "stock faster without shared": N.allreduce_residual_norm_blocker(comm, parts[rank][:1], residual[:1],
                                                                          *a[2:]),
+        "0d partial": N.allreduce_residual_norm_blocker(comm, torch.zeros((), dtype=torch.bfloat16, device=dev),
+                                                        *a_ok[1:]),
         "dtypes": N.allreduce_residual_norm_blocker(comm, parts[rank], residual.bfloat16(), *a[2:]),
         "shared scale": N.allreduce_residual_norm_blocker(comm, *a, shared[rank], None),
+        "weight dtype": N.allreduce_residual_norm_blocker(comm, parts[rank][:36], residual[:36], pw.bfloat16(),
+                                                          *a_ok[3:]),
+        "residual_out device": N.allreduce_residual_norm_blocker(comm, *a_ok,
+                                                                 residual_out=torch.empty_like(residual[:36],
+                                                                                               device="cpu")),
+        "next_input device": N.allreduce_residual_norm_blocker(comm, *a_ok,
+                                                               next_input=torch.empty_like(parts[rank][:36],
+                                                                                           device="cpu")),
     }
     expect = {
         "stock faster": "at 200 rows the served path is faster",
         "stock faster without shared": "at 1 rows the served path is faster",
+        "0d partial": "partial must be [rows, 8192]",
         "dtypes": "partials bf16, residual fp32",
         "shared scale": "a shared partial needs shared_scale",
+        "weight dtype": "weights and coefficients must be contiguous fp32",
+        "residual_out device": "residual_out must be contiguous fp32",
+        "next_input device": "next_input must be contiguous bf16",
     }
     for k, r in reasons.items():
         if r is None or expect[k] not in r:
             errors.append(f"rank {rank}: {k}: {r!r}")
+    for tag, call_fn in (
+        ("0d launch", lambda: comm.allreduce_residual_norm(torch.zeros((), dtype=torch.bfloat16, device=dev),
+                                                           *a_ok[1:])),
+        ("cpu residual_out", lambda: comm.allreduce_residual_norm(*a_ok,
+                                                                  residual_out=torch.empty_like(residual[:36],
+                                                                                                device="cpu"))),
+        ("cpu next_input", lambda: comm.allreduce_residual_norm(*a_ok,
+                                                                next_input=torch.empty_like(parts[rank][:36],
+                                                                                            device="cpu"))),
+    ):
+        try:
+            call_fn()
+            errors.append(f"rank {rank}: {tag}: did not raise ValueError")
+        except ValueError:
+            pass
     comm.close()
     r = N.allreduce_residual_norm_blocker(comm, *a)
     if r is None or "closed" not in r:
