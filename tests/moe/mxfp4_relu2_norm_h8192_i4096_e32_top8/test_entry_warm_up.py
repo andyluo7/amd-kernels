@@ -29,7 +29,7 @@ def scenario():
     w = ExpertWeights.from_row_major(*wl.make_experts())
     ns = wl.make_norm_scale()
     bad, mismatch = [], []
-    for n in (37, 1, 8, 128, 448, 1024):
+    for n in (37, 1, 8, 128, 448, 1024, 2048):
         x = torch.randn((n, 8192), device="cuda").bfloat16()
         ids, tw = wl.make_routes(n, seed=n)
         out = torch.empty_like(x)
@@ -39,6 +39,14 @@ def scenario():
             bad.append(n)
         if not torch.equal(out, mxfp4_experts(x, None, w, tw, ids, ns, wl.EPS)):
             mismatch.append(n)
+    # return_slots=True warms only tiers <= MAX_TOKENS (must not call n > MAX_TOKENS)
+    x = torch.randn((16, 8192), device="cuda").bfloat16()
+    ids, tw = wl.make_routes(16, seed=16)
+    mxfp4_experts(x, None, w, tw, ids, ns, wl.EPS, return_slots=True)
+    before = len(late)
+    mxfp4_experts(x[:4].contiguous(), None, w, tw[:4].contiguous(), ids[:4].contiguous(), ns, wl.EPS, return_slots=True)
+    if len(late) > before:
+        bad.append("slots")
     torch.cuda.synchronize()
     return {"late": bad, "mismatch": mismatch, "reported": warm_up.late_compiles(), "warmed": len(warm_up.warmed())}
 
@@ -51,7 +59,7 @@ def test_first_call_with_out_warms_up(tmp_path):
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["late"] == [] and result["mismatch"] == [] and result["reported"] == 0, result
-    assert result["warmed"] == 1, result
+    assert result["warmed"] == 2, result
 
 
 if __name__ == "__main__":

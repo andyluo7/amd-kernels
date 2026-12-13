@@ -61,18 +61,27 @@ def relu2_norm_experts_blocker(x, x_scales, w, topk_weights, topk_ids, norm_scal
     key = _ROUTES.owner(type(w))
     if key is None:
         return f"{_OP}: weights {type(w).__name__} not built by relu2_norm_expert_weights"
+    if x.ndim != 2 or x.shape[1] != key[0]:
+        return f"{_OP}: x must be [rows, {key[0]}]"
     n = x.shape[0]
+    host = _ROUTES.package(key).host
     return first(
         _static(*key, w.n_experts, n),
-        None if x.ndim == 2 and x.shape[1] == key[0] else f"{_OP}: x must be [rows, {key[0]}]",
+        None if x.is_contiguous() else f"{_OP}: x must be contiguous",
         None if x_scales is not None or x.dtype == torch.bfloat16 else f"{_OP}: x without scales must be bf16",
+        None if x_scales is None or (x.dtype in (torch.float8_e4m3fn, torch.uint8) and x_scales.is_contiguous()
+                                     and x_scales.element_size() == 1 and tuple(x_scales.shape) == (n, key[0] // 32))
+        else f"{_OP}: x with scales must be fp8/u8 with contiguous 1-byte x_scales [rows, {key[0] // 32}]",
         None if tuple(topk_ids.shape) == (n, key[2]) else f"{_OP}: topk_ids must be [rows, {key[2]}]",
-        None if topk_weights.dtype == torch.float32 else f"{_OP}: topk_weights must be fp32",
+        None if topk_weights.dtype == torch.float32 and tuple(topk_weights.shape) == (n, key[2]) else
+        f"{_OP}: topk_weights must be fp32 [rows, {key[2]}]",
         None if (norm_scale.dtype == torch.float32 and norm_scale.is_contiguous()
                  and tuple(norm_scale.shape) == (w.n_experts, key[0])) else
         f"{_OP}: norm_scale must be contiguous fp32 [{w.n_experts}, {key[0]}]",
         None if out is None or (out.dtype == torch.bfloat16 and out.is_contiguous() and tuple(out.shape) == (n, key[0]))
         else f"{_OP}: out must be contiguous bf16 [rows, {key[0]}]",
+        None if not (kwargs.get("return_slots", False) and n > host.MAX_TOKENS) else
+        f"{_OP}: return_slots requires rows <= {host.MAX_TOKENS}",
     )
 
 

@@ -15,8 +15,9 @@ from .kernel import (E, H, I, NE_MAX, READY_STRIDE, TOPK, compile_combine, compi
 
 MAX_TOKENS = 1024
 # Prefill-size calls (``MAX_TOKENS`` < n <= ``MAX_CALL_TOKENS``): quant, a device-side sort (torch), GEMM1, GEMM2 and
-# the combine as separate launches. The bound keeps the slot offsets ``n * 8 * 8192`` within 32 bits.
-MAX_CALL_TOKENS = (1 << 31) // (TOPK * H) - 1
+# the combine as separate launches. The bound keeps the bf16 slot buffer ``n * 8 * 8192 * 2`` within ``0x7FFFFFFF``
+# bytes so ``buffer_ops`` OOB masking stays out of range.
+MAX_CALL_TOKENS = (1 << 31) // (TOPK * H * 2) - 1
 # (bm, GEMM1 K-waves, GEMM1 prefetch, GEMM1 16-column pairs, GEMM1 ring stages, GEMM2 columns, GEMM2 prefetch, GEMM2
 # ring stages, cached weight loads, waves per workgroup, combine threads); bm 64 measured fastest at 2K-16K tokens
 LARGE_CONFIG = (64, 1, 3, 4, 3, 256, 4, 3, 3, 8, 256)
@@ -272,5 +273,9 @@ def _inputs(mode, n, x, x_scales, w, topk_weights, topk_ids, norm_scale, eps, **
             norm_scale, eps), {k: v for k, v in kwargs.items() if k != "out"}  # ``out`` holds the caller's row count
 
 
-mxfp4_experts = entry("moe/mxfp4_relu2_norm_h8192_i4096_e32_top8", mode=_mode, sizes=lambda mode: WARM_UP_TOKENS,
-                      inputs=_inputs)(mxfp4_experts)
+mxfp4_experts = entry(
+    "moe/mxfp4_relu2_norm_h8192_i4096_e32_top8",
+    mode=_mode,
+    sizes=lambda mode: tuple(t for t in WARM_UP_TOKENS if t <= MAX_TOKENS) if mode[1] else WARM_UP_TOKENS,
+    inputs=_inputs,
+)(mxfp4_experts)
