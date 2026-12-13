@@ -121,6 +121,6 @@ def test_ranks8_experts33():
 
 
 def test_ranks8_fp8_return():
-    cases = [("uniform", [64] * WORLD, True, False), ("skew", [192] * WORLD, False, False),
+    cases = [("uniform", [64] * WORLD, True, True), ("skew", [192] * WORLD, False, False),
              ("hot", [0, 5, 300, 64, 1, 0, 128, 33], True, False), ("uniform", [1024] * WORLD, True, False)]
     run_on_8_gpus(worker, 32, cases, [[64] * WORLD, [768, 1, 0, 33, 200, 64, 5, 128]], True, timeout=2400)
