@@ -175,12 +175,14 @@ def main():
             xs, ws, ids = make_inputs(counts[rank], route, rank, world, dev, args.ninputs, 5000)
             base = {"own": counts[rank], "mean": -(-sum(counts) // world), "max": max(counts)}[args.hint_from]
             hint = int(args.hint * base) or None
+            keep = (xs, ws, ids)
             if args.baseline:
 
                 def call(i, xs=xs, ws=ws, ids=ids):
                     return staged(xs[i], ws[i], ids[i], ns_local)
             elif args.mxfp8:
                 q = [quantize_mxfp8(x) for x in xs]
+                keep = (q, xs, ws, ids)
 
                 def call(i, q=q, ws=ws, ids=ids, hint=hint):
                     return ep(q[i][0], q[i][1], w, ws[i], ids[i], ns, EPS, rows_hint=hint, fp8_return=args.fp8_return)
@@ -202,7 +204,7 @@ def main():
             for g in gs[:10]:
                 g.replay()
             barrier()
-            graphs[route] = (gs, (xs, ws, ids))
+            graphs[route] = (gs, keep)
         samples = {r: [] for r in routes}
         for r in routes + routes[::-1]:
             samples[r].append(timed(graphs[r][0], args.reps, dev, world, args.chain))

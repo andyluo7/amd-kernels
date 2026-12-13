@@ -29,6 +29,9 @@ DISPATCH = (
     (448, (64, 1, 2, 4, 4, 256, 3, 6, True, 8, 256)),
     (MAX_TOKENS, (64, 1, 2, 4, 4, 256, 3, 6, True, 8, 256)),
 )
+# Cross-rank wire invariant: producer GEMM2 writes H // tn2 square-sum partials and consumer _reduce_tile reads
+# H // tn2 using its own tier, so every DISPATCH tier must share the same tn2.
+assert len({cfg[5] for _, cfg in DISPATCH}) == 1
 
 
 def sized_tokens(m: int, rows_hint=None) -> int:
