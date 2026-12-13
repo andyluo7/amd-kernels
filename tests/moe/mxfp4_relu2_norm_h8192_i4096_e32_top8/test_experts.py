@@ -96,6 +96,9 @@ def test_bf16_input_and_unrouted_tokens(experts):
     expected = ref.experts_reference(xc, xs, *raw, wt, ids, ns, EPS)
     assert cosine(got, expected) >= COS_MIN
     assert (got[::5] == 0).all()
+    got_zero_eps = mxfp4_experts(x, None, w, wt, ids, ns, 0.0)
+    assert torch.isfinite(got_zero_eps.float()).all() and (got_zero_eps[::5] == 0).all()
+    assert host.MAX_CALL_TOKENS == 16383
 
 
 @pytest.mark.parametrize("n", [1, 9, 256, 1024])

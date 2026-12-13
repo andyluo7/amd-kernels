@@ -21,7 +21,8 @@ unnormalized slots.
 
 - `ExpertWeights.from_row_major` / `ExpertWeights.from_shuffled`: the checkpoint tensors in the kernel layouts once,
   or views of tensors already in them.
-- `mxfp4_experts`: the experts of `n <= 1024` tokens; a `warm_up` entry per mode (bf16 or MXFP8, slots or combined).
+- `mxfp4_experts`: the experts of `n <= MAX_CALL_TOKENS` (16,383; fused launch up to 1,024, separate launches above);
+  a `warm_up` entry per mode (bf16 or MXFP8, slots or combined, local expert count).
 - `kernel.compile_experts` / `host.DISPATCH`: GEMM1, GEMM2 and the normalizing combine in one launch after the sort
   launch; the token count -> tile table. One call at a time per device (`host.ready_counters`).
 

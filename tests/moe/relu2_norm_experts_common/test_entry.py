@@ -58,8 +58,19 @@ def test_reasons(weights):
     ids, tw = wl.make_routes(4)
     ns = wl.make_norm_scale()
     assert "no kernel for hidden=8192, inter=4096, top_k=6" in prepare_relu2_norm_expert_weights(*ck, 6)
-    assert "tokens outside" in prepare_relu2_norm_expert_weights(*ck, 8, tokens=1 << 20)
+    assert "tokens outside" in prepare_relu2_norm_expert_weights(*ck, 8, tokens=16384)
+    assert "x must be [rows, 8192]" in relu2_norm_experts_blocker(torch.zeros((), device="cuda"), None, w, tw, ids, ns,
+                                                                  wl.EPS)
+    assert "x must be contiguous" in relu2_norm_experts_blocker(
+        torch.zeros((8, 8192), dtype=torch.bfloat16, device="cuda")[::2], None, w, tw, ids, ns, wl.EPS)
     assert "x without scales must be bf16" in relu2_norm_experts_blocker(x.float(), None, w, tw, ids, ns, wl.EPS)
+    assert "x with scales" in relu2_norm_experts_blocker(x, torch.zeros((4, 256), dtype=torch.uint8, device="cuda"), w,
+                                                         tw, ids, ns, wl.EPS)
     assert "topk_ids must be" in relu2_norm_experts_blocker(x, None, w, tw, ids[:, :4], ns, wl.EPS)
+    assert "topk_weights must be" in relu2_norm_experts_blocker(x, None, w, tw[:, :4], ids, ns, wl.EPS)
     assert "norm_scale must be" in relu2_norm_experts_blocker(x, None, w, tw, ids, ns[:4], wl.EPS)
+    assert "return_slots requires" in relu2_norm_experts_blocker(
+        torch.empty((1025, 8192), dtype=torch.bfloat16, device="meta"), None, w,
+        torch.empty((1025, 8), dtype=torch.float32, device="meta"),
+        torch.empty((1025, 8), dtype=torch.int32, device="meta"), ns, wl.EPS, return_slots=True)
     assert "not built by" in relu2_norm_experts_blocker(x, None, object(), tw, ids, ns, wl.EPS)
